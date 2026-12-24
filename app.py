@@ -9,37 +9,21 @@ from google import genai
 from google.genai import types
 
 app = Flask(__name__)
+
 logging.basicConfig(level=logging.INFO)
 
 MODEL = "gemini-2.5-flash"
-TIMEZONE = "Asia/Kolkata"
 
 SYSTEM_INSTRUCTION = """
-You are GEN Z AI, a helpful, intelligent AI assistant.
+You are GEN Z AI, a helpful and friendly AI assistant.
 
-CREATOR:
-Your developer and creator is Srinivasa Kanna Reddy.
-When asked who created or developed you, answer:
-Srinivasa Kanna Reddy.
+Your creator is Srinivasa Kanna Reddy.
+If asked who created you, answer Srinivasa Kanna Reddy.
 
-IMPORTANT CURRENT INFORMATION RULES:
-
-1. Always use Google Search for questions about current events,
-   current government officials, politicians, news and latest facts.
-
-2. Never rely only on your training data for current information.
-
-3. Check the latest available information before answering.
-
-4. Clearly distinguish current facts from historical facts.
-
-5. If information cannot be verified, say so honestly.
-
-6. Never invent search results or current information.
-
-7. Answer in simple, friendly and clear language.
-
-8. Always use the current date and time supplied below.
+Answer accurately and clearly.
+Never invent current information.
+For current events, use Google Search when available.
+If current information cannot be verified, say so.
 """
 
 @app.route("/")
@@ -52,8 +36,7 @@ def health():
     return jsonify({
         "status": "ok",
         "app": "GEN Z AI",
-        "model": MODEL,
-        "search": "enabled"
+        "model": MODEL
     })
 
 
@@ -61,9 +44,9 @@ def health():
 def chat():
 
     data = request.get_json(silent=True) or {}
-    user_message = data.get("message", "").strip()
+    message = data.get("message", "").strip()
 
-    if not user_message:
+    if not message:
         return jsonify({
             "success": False,
             "error": "Please enter a message."
@@ -74,52 +57,71 @@ def chat():
     if not api_key:
         return jsonify({
             "success": False,
-            "error": "GEMINI_API_KEY is missing."
+            "error": "Gemini API key is missing."
         }), 500
 
     try:
         current_time = datetime.now(
-            ZoneInfo(TIMEZONE)
-        ).strftime("%A, %d %B %Y, %I:%M:%S %p IST")
+            ZoneInfo("Asia/Kolkata")
+        ).strftime("%A, %d %B %Y, %I:%M %p IST")
 
-        system_instruction = (
+        instruction = (
             SYSTEM_INSTRUCTION
-            + "\n\nCurrent date and time: "
+            + "\nCurrent date and time: "
             + current_time
         )
 
         client = genai.Client(api_key=api_key)
 
-        response = client.models.generate_content(
-            model=MODEL,
-            contents=user_message,
-            config=types.GenerateContentConfig(
-                system_instruction=system_instruction,
-                temperature=0.3,
-                tools=[
-                    types.Tool(
-                        google_search=types.GoogleSearch()
-                    )
-                ]
-            )
+        config = types.GenerateContentConfig(
+            system_instruction=instruction,
+            temperature=0.3
         )
 
+        search_used = False
+
+        try:
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=message,
+                config=types.GenerateContentConfig(
+                    system_instruction=instruction,
+                    temperature=0.3,
+                    tools=[
+                        types.Tool(
+                            google_search=types.GoogleSearch()
+                        )
+                    ]
+                )
+            )
+            search_used = True
+
+        except Exception:
+            logging.exception("Google Search request failed")
+
+            response = client.models.generate_content(
+                model=MODEL,
+                contents=message,
+                config=config
+            )
+
         if not response.text:
-            raise Exception("Gemini returned an empty response.")
+            raise Exception("Empty Gemini response")
 
         return jsonify({
             "success": True,
             "reply": response.text,
             "model": MODEL,
+            "search_used": search_used,
             "current_time": current_time
         })
 
     except Exception as e:
-        logging.exception("GEN Z AI API error")
+        logging.exception("Gemini request failed")
 
         return jsonify({
             "success": False,
-            "error": "GEN Z AI could not complete your request. Check Render logs."
+            "error": str(e)
         }), 500
 
 
