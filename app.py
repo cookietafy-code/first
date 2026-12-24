@@ -9,23 +9,37 @@ from google import genai
 from google.genai import types
 
 app = Flask(__name__)
-
 logging.basicConfig(level=logging.INFO)
 
 MODEL = "gemini-2.5-flash"
 TIMEZONE = "Asia/Kolkata"
 
 SYSTEM_INSTRUCTION = """
-You are GEN Z AI, a helpful, intelligent and friendly AI assistant.
+You are GEN Z AI, a helpful, intelligent AI assistant.
 
-Your creator and developer is Srinivasa Kanna Reddy.
-Whenever anyone asks who created, developed or built you,
-clearly answer: Srinivasa Kanna Reddy.
+CREATOR:
+Your developer and creator is Srinivasa Kanna Reddy.
+When asked who created or developed you, answer:
+Srinivasa Kanna Reddy.
 
-Be accurate, educational, friendly and helpful.
-Explain difficult topics in simple language.
-Never invent facts or dates.
-Use the current date and time provided below.
+IMPORTANT CURRENT INFORMATION RULES:
+
+1. Always use Google Search for questions about current events,
+   current government officials, politicians, news and latest facts.
+
+2. Never rely only on your training data for current information.
+
+3. Check the latest available information before answering.
+
+4. Clearly distinguish current facts from historical facts.
+
+5. If information cannot be verified, say so honestly.
+
+6. Never invent search results or current information.
+
+7. Answer in simple, friendly and clear language.
+
+8. Always use the current date and time supplied below.
 """
 
 @app.route("/")
@@ -38,7 +52,8 @@ def health():
     return jsonify({
         "status": "ok",
         "app": "GEN Z AI",
-        "model": MODEL
+        "model": MODEL,
+        "search": "enabled"
     })
 
 
@@ -59,18 +74,17 @@ def chat():
     if not api_key:
         return jsonify({
             "success": False,
-            "error": "GEMINI_API_KEY is missing in Render."
+            "error": "GEMINI_API_KEY is missing."
         }), 500
 
     try:
-
         current_time = datetime.now(
             ZoneInfo(TIMEZONE)
         ).strftime("%A, %d %B %Y, %I:%M:%S %p IST")
 
         system_instruction = (
             SYSTEM_INSTRUCTION
-            + "\nCurrent date and time: "
+            + "\n\nCurrent date and time: "
             + current_time
         )
 
@@ -81,16 +95,17 @@ def chat():
             contents=user_message,
             config=types.GenerateContentConfig(
                 system_instruction=system_instruction,
-                temperature=0.7
+                temperature=0.3,
+                tools=[
+                    types.Tool(
+                        google_search=types.GoogleSearch()
+                    )
+                ]
             )
         )
 
         if not response.text:
-            logging.error("Gemini returned an empty response.")
-            return jsonify({
-                "success": False,
-                "error": "Gemini returned an empty response."
-            }), 502
+            raise Exception("Gemini returned an empty response.")
 
         return jsonify({
             "success": True,
@@ -100,17 +115,15 @@ def chat():
         })
 
     except Exception as e:
-
-        logging.exception("GEN Z AI Gemini API error")
+        logging.exception("GEN Z AI API error")
 
         return jsonify({
             "success": False,
-            "error": str(e)
+            "error": "GEN Z AI could not complete your request. Check Render logs."
         }), 500
 
 
 if __name__ == "__main__":
-
     app.run(
         host="0.0.0.0",
         port=int(os.environ.get("PORT", 5000))
